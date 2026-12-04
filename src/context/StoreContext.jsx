@@ -1,75 +1,47 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { DEMO_USERS, INITIAL_ORDERS } from '../data/adminSeed.js';
-import { LOYALTY_GOAL, PRODUCTS_DATA } from '../data/catalog.js';
+import { PRODUCTS_DATA } from '../data/catalog.js';
+import { DEFAULT_SITE_CONFIG } from '../data/siteDefaults.js';
+import { apiFetch } from '../lib/api.js';
 
 const CART_STORAGE_KEY = 'ambrosia_cart';
-const LOYALTY_STORAGE_KEY = 'ambrosia_loyalty_stamps';
-const PRODUCTS_STORAGE_KEY = 'ambrosia_admin_products';
-const ORDERS_STORAGE_KEY = 'ambrosia_admin_orders';
-const USERS_STORAGE_KEY = 'ambrosia_users';
-const SESSION_STORAGE_KEY = 'ambrosia_session_user_id';
+const GUEST_FAVS_STORAGE_KEY = 'ambrosia_guest_favorites';
+
+const DEFAULT_CLUB_SETTINGS = {
+  reward8Title: 'Box x4 Cookies Clásicas o 15% OFF en tu torta favorita',
+  reward8Description: 'Premio al completar los 8 sellos verificados en el Club Ambrosía.',
+  reward8Image: '',
+  midRewardEnabled: false,
+  midRewardStamp: 4,
+  midRewardTitle: '1 Cookie Clásica de regalo',
+  midRewardImage: ''
+};
 
 const StoreContext = createContext(null);
 
-function readStoredJson(key, fallback) {
+function readStoredArray(key) {
   try {
     const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return parsed ?? fallback;
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return fallback;
-  }
-}
-
-function readStoredCart() {
-  const parsed = readStoredJson(CART_STORAGE_KEY, []);
-  return Array.isArray(parsed) ? parsed : [];
-}
-
-function readStoredStamps() {
-  try {
-    const saved = localStorage.getItem(LOYALTY_STORAGE_KEY);
-    if (saved === null) return 3;
-    const num = parseInt(saved, 10);
-    return Number.isFinite(num) ? Math.max(0, Math.min(LOYALTY_GOAL, num)) : 3;
-  } catch {
-    return 3;
-  }
-}
-
-function readStoredProducts() {
-  const saved = readStoredJson(PRODUCTS_STORAGE_KEY, null);
-  return Array.isArray(saved) && saved.length > 0 ? saved : PRODUCTS_DATA;
-}
-
-function readStoredOrders() {
-  const saved = readStoredJson(ORDERS_STORAGE_KEY, null);
-  return Array.isArray(saved) && saved.length > 0 ? saved : INITIAL_ORDERS;
-}
-
-function readStoredUsers() {
-  const saved = readStoredJson(USERS_STORAGE_KEY, null);
-  return Array.isArray(saved) && saved.length > 0 ? saved : DEMO_USERS;
-}
-
-function readStoredSessionId() {
-  try {
-    return localStorage.getItem(SESSION_STORAGE_KEY) || '';
-  } catch {
-    return '';
+    return [];
   }
 }
 
 export function StoreProvider({ children }) {
-  const [cart, setCart] = useState(readStoredCart);
-  const [loyaltyStamps, setLoyaltyStamps] = useState(readStoredStamps);
-  const [lastStampedIndex, setLastStampedIndex] = useState(-1);
+  const [cart, setCart] = useState(() => readStoredArray(CART_STORAGE_KEY));
+  const [products, setProducts] = useState(PRODUCTS_DATA);
+  const [productsLoaded, setProductsLoaded] = useState(false);
 
-  const [products, setProducts] = useState(readStoredProducts);
-  const [orders, setOrders] = useState(readStoredOrders);
-  const [users, setUsers] = useState(readStoredUsers);
-  const [sessionUserId, setSessionUserId] = useState(readStoredSessionId);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authConfig, setAuthConfig] = useState({ dbConfigured: true, googleClientId: '' });
+
+  const [favoriteIds, setFavoriteIds] = useState(() => readStoredArray(GUEST_FAVS_STORAGE_KEY));
+  const [loyaltyEvents, setLoyaltyEvents] = useState([]);
+  const [clubSettings, setClubSettings] = useState(DEFAULT_CLUB_SETTINGS);
+  const [siteConfig, setSiteConfig] = useState(DEFAULT_SITE_CONFIG);
 
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
@@ -80,10 +52,7 @@ export function StoreProvider({ children }) {
 
   const cartTriggerRef = useRef(null);
 
-  const currentUser = useMemo(
-    () => users.find((u) => u.id === sessionUserId) || null,
-    [users, sessionUserId]
-  );
+  const loyaltyStamps = currentUser ? Number(currentUser.loyaltyStamps) || 0 : 0;
 
   useEffect(() => {
     try {
@@ -94,48 +63,13 @@ export function StoreProvider({ children }) {
   }, [cart]);
 
   useEffect(() => {
+    if (currentUser) return;
     try {
-      localStorage.setItem(LOYALTY_STORAGE_KEY, String(loyaltyStamps));
+      localStorage.setItem(GUEST_FAVS_STORAGE_KEY, JSON.stringify(favoriteIds));
     } catch {
       /* sin espacio en storage */
     }
-  }, [loyaltyStamps]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(products));
-    } catch {
-      /* sin espacio en storage */
-    }
-  }, [products]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(orders));
-    } catch {
-      /* sin espacio en storage */
-    }
-  }, [orders]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
-    } catch {
-      /* sin espacio en storage */
-    }
-  }, [users]);
-
-  useEffect(() => {
-    try {
-      if (sessionUserId) {
-        localStorage.setItem(SESSION_STORAGE_KEY, sessionUserId);
-      } else {
-        localStorage.removeItem(SESSION_STORAGE_KEY);
-      }
-    } catch {
-      /* sin espacio en storage */
-    }
-  }, [sessionUserId]);
+  }, [currentUser, favoriteIds]);
 
   // Bloqueo de scroll cuando hay algún modal o drawer abierto
   useEffect(() => {
@@ -172,6 +106,78 @@ export function StoreProvider({ children }) {
       }, 300);
     }, 3200);
   }, []);
+
+  const refreshProducts = useCallback(async () => {
+    try {
+      const data = await apiFetch('/api/products');
+      if (Array.isArray(data.products)) {
+        setProducts(data.products);
+      }
+      setProductsLoaded(true);
+    } catch {
+      setProductsLoaded(true);
+    }
+  }, []);
+
+  const refreshClubSettings = useCallback(async () => {
+    try {
+      const data = await apiFetch('/api/loyalty/settings');
+      if (data.settings) {
+        setClubSettings(data.settings);
+      }
+    } catch {
+      /* fallback defaults */
+    }
+  }, []);
+
+  const refreshSiteConfig = useCallback(async () => {
+    try {
+      const data = await apiFetch('/api/site-config');
+      if (data.config) {
+        setSiteConfig(data.config);
+      }
+    } catch {
+      /* fallback defaults */
+    }
+  }, []);
+
+  const refreshUserContext = useCallback(async () => {
+    try {
+      const [favData, loyaltyData] = await Promise.all([
+        apiFetch('/api/favorites').catch(() => ({ favoriteIds: [] })),
+        apiFetch('/api/loyalty/me').catch(() => ({ events: [] }))
+      ]);
+      if (Array.isArray(favData.favoriteIds)) {
+        setFavoriteIds(favData.favoriteIds);
+      }
+      setLoyaltyEvents(Array.isArray(loyaltyData.events) ? loyaltyData.events : []);
+    } catch {
+      /* noop */
+    }
+  }, []);
+
+  const bootstrapSession = useCallback(async () => {
+    try {
+      const [cfg, me] = await Promise.all([
+        apiFetch('/api/auth/config').catch(() => ({ dbConfigured: false, googleClientId: '' })),
+        apiFetch('/api/auth/me').catch(() => ({ user: null }))
+      ]);
+      setAuthConfig(cfg);
+      setCurrentUser(me.user || null);
+      if (me.user) {
+        await refreshUserContext();
+      }
+    } finally {
+      setAuthReady(true);
+    }
+  }, [refreshUserContext]);
+
+  useEffect(() => {
+    bootstrapSession();
+    refreshProducts();
+    refreshClubSettings();
+    refreshSiteConfig();
+  }, [bootstrapSession, refreshClubSettings, refreshProducts, refreshSiteConfig]);
 
   const flyToCart = useCallback((sourceEl, imageSrc) => {
     const target = cartTriggerRef.current;
@@ -276,212 +282,305 @@ export function StoreProvider({ children }) {
 
   const clearCart = useCallback(() => setCart([]), []);
 
-  const updateLoyaltyStamps = useCallback(
-    (nextCount, animatedIdx = -1) => {
-      const clamped = Math.max(0, Math.min(LOYALTY_GOAL, nextCount));
-      setLastStampedIndex(animatedIdx);
-      setLoyaltyStamps((prev) => {
-        if (clamped === LOYALTY_GOAL && prev < LOYALTY_GOAL) {
-          setTimeout(() => {
-            showToast('¡Completaste los 8 sellos del Club Ambrosía! Tu premio está listo.', 'fa-solid fa-gift');
-          }, 0);
+  // Favoritos (Neon si hay sesión iniciada; localStorage si es visitante)
+  const toggleFavorite = useCallback(
+    async (productId) => {
+      const product = products.find((p) => p.id === productId);
+      const label = product?.name || 'Producto';
+
+      if (currentUser) {
+        try {
+          const data = await apiFetch(`/api/favorites/${encodeURIComponent(productId)}`, {
+            method: 'POST'
+          });
+          setFavoriteIds(Array.isArray(data.favoriteIds) ? data.favoriteIds : []);
+          showToast(
+            data.favorited ? `${label} guardado en tus favoritos.` : `${label} quitado de tus favoritos.`,
+            data.favorited ? 'fa-solid fa-heart' : 'fa-regular fa-heart'
+          );
+          return data.favorited;
+        } catch (err) {
+          showToast(err.message, 'fa-solid fa-triangle-exclamation');
+          return false;
         }
-        return clamped;
+      }
+
+      let nextAdded = false;
+      setFavoriteIds((prev) => {
+        const exists = prev.includes(productId);
+        nextAdded = !exists;
+        return exists ? prev.filter((id) => id !== productId) : [productId, ...prev];
       });
+      showToast(
+        nextAdded
+          ? `${label} guardado en favoritos. Iniciá sesión para conservarlo en tu perfil.`
+          : `${label} quitado de favoritos.`,
+        nextAdded ? 'fa-solid fa-heart' : 'fa-regular fa-heart'
+      );
+      return nextAdded;
+    },
+    [currentUser, products, showToast]
+  );
+
+  const favoriteProducts = useMemo(
+    () => products.filter((p) => favoriteIds.includes(p.id)),
+    [favoriteIds, products]
+  );
+
+  // Auth real contra backend Neon
+  const registerUser = useCallback(
+    async ({ name, email, phone, address = '', password, _hp = '' }) => {
+      try {
+        const data = await apiFetch('/api/auth/register', {
+          method: 'POST',
+          body: { name, email, phone, address, password, _hp }
+        });
+        setCurrentUser(data.user);
+        await refreshUserContext();
+        showToast(`¡Bienvenido/a a Ambrosía, ${data.user.name.split(' ')[0]}!`, 'fa-solid fa-sparkles');
+        return { ok: true, user: data.user };
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
+    },
+    [refreshUserContext, showToast]
+  );
+
+  const loginUser = useCallback(
+    async ({ email, password, _hp = '' }) => {
+      try {
+        const data = await apiFetch('/api/auth/login', {
+          method: 'POST',
+          body: { email, password, _hp }
+        });
+        setCurrentUser(data.user);
+        await refreshUserContext();
+        showToast(`¡Hola de nuevo, ${data.user.name.split(' ')[0]}!`, 'fa-solid fa-user-check');
+        return { ok: true, user: data.user };
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
+    },
+    [refreshUserContext, showToast]
+  );
+
+  const loginWithGoogle = useCallback(
+    async (credential) => {
+      try {
+        const data = await apiFetch('/api/auth/google', {
+          method: 'POST',
+          body: { credential }
+        });
+        setCurrentUser(data.user);
+        await refreshUserContext();
+        showToast(`Ingresaste con Google como ${data.user.name.split(' ')[0]}.`, 'fa-brands fa-google');
+        return { ok: true, user: data.user };
+      } catch (err) {
+        showToast(err.message, 'fa-solid fa-triangle-exclamation');
+        return { ok: false, error: err.message };
+      }
+    },
+    [refreshUserContext, showToast]
+  );
+
+  const updateProfile = useCallback(
+    async (patch) => {
+      try {
+        const data = await apiFetch('/api/auth/profile', {
+          method: 'PATCH',
+          body: patch
+        });
+        setCurrentUser(data.user);
+        showToast('Tus datos de perfil fueron guardados.', 'fa-solid fa-check');
+        return { ok: true, user: data.user };
+      } catch (err) {
+        showToast(err.message, 'fa-solid fa-triangle-exclamation');
+        return { ok: false, error: err.message };
+      }
     },
     [showToast]
   );
 
-  const awardOrderLoyaltyStamp = useCallback(() => {
-    setLoyaltyStamps((prev) => {
-      if (prev >= LOYALTY_GOAL) return prev;
-      const next = prev + 1;
-      setLastStampedIndex(prev);
-      if (next === LOYALTY_GOAL) {
-        setTimeout(() => {
-          showToast('¡Completaste los 8 sellos del Club Ambrosía! Tu premio está listo.', 'fa-solid fa-gift');
-        }, 0);
-      }
-      return next;
-    });
+  const logoutUser = useCallback(async () => {
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      /* noop */
+    }
+    setCurrentUser(null);
+    setLoyaltyEvents([]);
+    setFavoriteIds(readStoredArray(GUEST_FAVS_STORAGE_KEY));
+    showToast('Cerraste tu sesión correctamente.', 'fa-solid fa-right-from-bracket');
   }, [showToast]);
 
+  // Productos Admin (Neon)
   const addProduct = useCallback(
-    (productInput) => {
-      const slug = String(productInput.name || 'producto')
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/(^-|-$)/g, '');
-      const newProduct = {
-        ...productInput,
-        id: `${slug || 'producto'}-${Date.now().toString(36)}`,
-        available: productInput.available !== false,
-        variants:
-          Array.isArray(productInput.variants) && productInput.variants.length > 0
-            ? productInput.variants
-            : [{ name: productInput.servings || 'Unidad', price: Number(productInput.basePrice) || 0 }]
-      };
-      setProducts((prev) => [newProduct, ...prev]);
-      showToast(`Producto "${newProduct.name}" agregado a la carta.`, 'fa-solid fa-plus');
-      return newProduct;
+    async (productInput) => {
+      try {
+        const data = await apiFetch('/api/products', {
+          method: 'POST',
+          body: productInput
+        });
+        setProducts((prev) => [data.product, ...prev]);
+        showToast(`Producto "${data.product.name}" agregado a la carta.`, 'fa-solid fa-plus');
+        return { ok: true, product: data.product };
+      } catch (err) {
+        showToast(err.message, 'fa-solid fa-triangle-exclamation');
+        return { ok: false, error: err.message };
+      }
     },
     [showToast]
   );
 
   const updateProduct = useCallback(
-    (id, patch) => {
-      setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
-      showToast('Producto actualizado correctamente.', 'fa-solid fa-pen-to-square');
+    async (id, patch) => {
+      try {
+        const data = await apiFetch(`/api/products/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: patch
+        });
+        setProducts((prev) => prev.map((p) => (p.id === id ? data.product : p)));
+        showToast('Producto actualizado correctamente.', 'fa-solid fa-pen-to-square');
+        return { ok: true, product: data.product };
+      } catch (err) {
+        showToast(err.message, 'fa-solid fa-triangle-exclamation');
+        return { ok: false, error: err.message };
+      }
     },
     [showToast]
   );
 
   const toggleProductAvailability = useCallback(
-    (id) => {
-      setProducts((prev) =>
-        prev.map((p) => {
-          if (p.id !== id) return p;
-          const nextAvailable = p.available === false;
-          showToast(
-            `${p.name}: ${nextAvailable ? 'Disponible en carta' : 'Marcado sin stock'}.`,
-            nextAvailable ? 'fa-solid fa-circle-check' : 'fa-solid fa-eye-slash'
-          );
-          return { ...p, available: nextAvailable };
-        })
-      );
+    async (id) => {
+      const target = products.find((p) => p.id === id);
+      if (!target) return;
+      const nextAvailable = target.available === false;
+      try {
+        const data = await apiFetch(`/api/products/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: { available: nextAvailable }
+        });
+        setProducts((prev) => prev.map((p) => (p.id === id ? data.product : p)));
+        showToast(
+          `${data.product.name}: ${nextAvailable ? 'Disponible en carta' : 'Marcado sin stock'}.`,
+          nextAvailable ? 'fa-solid fa-circle-check' : 'fa-solid fa-eye-slash'
+        );
+      } catch (err) {
+        showToast(err.message, 'fa-solid fa-triangle-exclamation');
+      }
     },
-    [showToast]
+    [products, showToast]
   );
 
   const deleteProduct = useCallback(
-    (id) => {
-      setProducts((prev) => prev.filter((p) => p.id !== id));
-      showToast('Producto eliminado de la carta.', 'fa-solid fa-trash-can');
+    async (id) => {
+      try {
+        await apiFetch(`/api/products/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        setProducts((prev) => prev.filter((p) => p.id !== id));
+        setFavoriteIds((prev) => prev.filter((favId) => favId !== id));
+        showToast('Producto eliminado de la carta.', 'fa-solid fa-trash-can');
+      } catch (err) {
+        showToast(err.message, 'fa-solid fa-triangle-exclamation');
+      }
     },
     [showToast]
   );
 
-  const resetProductsToDefault = useCallback(() => {
-    setProducts(PRODUCTS_DATA);
-    showToast('Catálogo restaurado a los valores originales.', 'fa-solid fa-rotate-left');
-  }, [showToast]);
-
-  const createOrderFromCheckout = useCallback((orderInput) => {
-    const newOrder = {
-      id: orderInput.orderCode.replace('#', ''),
-      customerName: orderInput.customerName,
-      customerEmail: orderInput.customerEmail || '',
-      customerPhone: orderInput.customerPhone,
-      deliveryType: orderInput.deliveryType,
-      address: orderInput.address,
-      deliveryDate: orderInput.deliveryDate,
-      deliveryTime: orderInput.deliveryTime,
-      paymentMethod: orderInput.paymentMethod,
-      status: 'pendiente',
-      notes: orderInput.notes || '',
-      total: orderInput.total,
-      createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
-      items: orderInput.items || []
-    };
-    setOrders((prev) => [newOrder, ...prev]);
-    return newOrder;
+  // Checkout -> guarda la orden en Neon
+  const createOrderFromCheckout = useCallback(async (orderInput) => {
+    const data = await apiFetch('/api/orders', {
+      method: 'POST',
+      body: orderInput
+    });
+    return data.order;
   }, []);
 
-  const updateOrderStatus = useCallback(
-    (orderId, nextStatus) => {
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: nextStatus } : o)));
-      showToast(`Pedido #${orderId} actualizado.`, 'fa-solid fa-clipboard-check');
+  // Admin: búsqueda/filtro de clientes & sellos del Club Ambrosía + configuración de premios
+  const fetchAdminCustomers = useCallback(async ({ q = '', filter = 'all' } = {}) => {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (filter) params.set('filter', filter);
+    const data = await apiFetch(`/api/admin/customers?${params.toString()}`);
+    return data.customers || [];
+  }, []);
+
+  const updateCustomerStamps = useCallback(
+    async (userId, action = 'add', note = '') => {
+      try {
+        const data = await apiFetch(`/api/admin/customers/${encodeURIComponent(userId)}/stamps`, {
+          method: 'POST',
+          body: { action, note }
+        });
+        const msg =
+          action === 'redeem'
+            ? `Premio final canjeado para ${data.customer.name}. Tarjeta reiniciada a 0/8.`
+            : action === 'redeem_mid'
+              ? `Premio de 4ta compra registrado para ${data.customer.name}.`
+              : action === 'remove'
+                ? `Se quitó 1 sello a ${data.customer.name} (${data.customer.loyaltyStamps}/8).`
+                : `¡Sello acreditado a ${data.customer.name}! (${data.customer.loyaltyStamps}/8)`;
+        showToast(msg, 'fa-solid fa-award');
+        return { ok: true, customer: data.customer };
+      } catch (err) {
+        showToast(err.message, 'fa-solid fa-triangle-exclamation');
+        return { ok: false, error: err.message };
+      }
     },
     [showToast]
   );
 
-  const registerUser = useCallback(
-    ({ name, email, phone, address = '', password }) => {
-      const normalizedEmail = String(email || '').trim().toLowerCase();
-      if (users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
-        return { ok: false, error: 'Ya existe una cuenta registrada con ese correo electrónico.' };
+  const updateClubSettings = useCallback(
+    async (patch) => {
+      try {
+        const data = await apiFetch('/api/admin/loyalty-settings', {
+          method: 'PATCH',
+          body: patch
+        });
+        if (data.settings) {
+          setClubSettings(data.settings);
+        }
+        showToast('Premios del Club Ambrosía actualizados.', 'fa-solid fa-award');
+        return { ok: true, settings: data.settings };
+      } catch (err) {
+        showToast(err.message, 'fa-solid fa-triangle-exclamation');
+        return { ok: false, error: err.message };
       }
-      const newUser = {
-        id: `usr-${Date.now().toString(36)}`,
-        name: String(name || '').trim(),
-        email: normalizedEmail,
-        phone: String(phone || '').trim(),
-        address: String(address || '').trim(),
-        password,
-        role: 'customer',
-        loyaltyStamps: 1,
-        createdAt: new Date().toISOString().slice(0, 10)
-      };
-      setUsers((prev) => [...prev, newUser]);
-      setSessionUserId(newUser.id);
-      setLoyaltyStamps(newUser.loyaltyStamps);
-      showToast(`¡Bienvenido/a a Ambrosía, ${newUser.name.split(' ')[0]}!`, 'fa-solid fa-sparkles');
-      return { ok: true, user: newUser };
     },
-    [showToast, users]
+    [showToast]
   );
 
-  const loginUser = useCallback(
-    ({ email, password }) => {
-      const normalizedEmail = String(email || '').trim().toLowerCase();
-      const found = users.find((u) => u.email.toLowerCase() === normalizedEmail && u.password === password);
-      if (!found) {
-        return { ok: false, error: 'Correo o contraseña incorrectos. Probá con los accesos demo o verificá tus datos.' };
+  const updateSiteConfig = useCallback(
+    async (key, value) => {
+      try {
+        await apiFetch(`/api/admin/site-config/${encodeURIComponent(key)}`, {
+          method: 'PATCH',
+          body: { value }
+        });
+        const propMap = {
+          box_builder: 'boxBuilder',
+          testimonials: 'testimonials',
+          instagram_gallery: 'instagramGallery'
+        };
+        const targetProp = propMap[key];
+        if (targetProp) {
+          setSiteConfig((prev) => ({ ...prev, [targetProp]: value }));
+        }
+        showToast('Cambios guardados y publicados en la tienda.', 'fa-solid fa-check');
+        return { ok: true };
+      } catch (err) {
+        showToast(err.message, 'fa-solid fa-triangle-exclamation');
+        return { ok: false, error: err.message };
       }
-      setSessionUserId(found.id);
-      if (typeof found.loyaltyStamps === 'number') {
-        setLoyaltyStamps(found.loyaltyStamps);
-      }
-      showToast(`¡Hola de nuevo, ${found.name.split(' ')[0]}!`, 'fa-solid fa-user-check');
-      return { ok: true, user: found };
     },
-    [showToast, users]
+    [showToast]
   );
 
-  const loginAsDemo = useCallback(
-    (role = 'customer') => {
-      const found = users.find((u) => u.role === role);
-      if (!found) return null;
-      setSessionUserId(found.id);
-      if (typeof found.loyaltyStamps === 'number') {
-        setLoyaltyStamps(found.loyaltyStamps);
-      }
-      showToast(
-        role === 'admin' ? 'Ingresaste al Panel Admin de Ambrosía.' : `Sesión iniciada como ${found.name}.`,
-        role === 'admin' ? 'fa-solid fa-shield-halved' : 'fa-solid fa-user-check'
-      );
-      return found;
-    },
-    [showToast, users]
-  );
-
-  const updateProfile = useCallback(
-    (patch) => {
-      if (!sessionUserId) return;
-      setUsers((prev) => prev.map((u) => (u.id === sessionUserId ? { ...u, ...patch } : u)));
-      showToast('Tus datos de perfil fueron guardados.', 'fa-solid fa-check');
-    },
-    [sessionUserId, showToast]
-  );
-
-  const updateCustomerStamps = useCallback(
-    (userId, nextCount) => {
-      const clamped = Math.max(0, Math.min(LOYALTY_GOAL, nextCount));
-      setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, loyaltyStamps: clamped } : u)));
-      if (userId === sessionUserId) {
-        setLoyaltyStamps(clamped);
-      }
-      showToast('Sellos de fidelidad actualizados.', 'fa-solid fa-award');
-    },
-    [sessionUserId, showToast]
-  );
-
-  const logoutUser = useCallback(() => {
-    setSessionUserId('');
-    showToast('Cerraste tu sesión correctamente.', 'fa-solid fa-right-from-bracket');
-  }, [showToast]);
+  const fetchSecurityLogs = useCallback(async (severity = 'all') => {
+    const params = new URLSearchParams();
+    if (severity) params.set('severity', severity);
+    const data = await apiFetch(`/api/admin/security-logs?${params.toString()}`);
+    return data.logs || [];
+  }, []);
 
   const totals = useMemo(() => {
     const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
@@ -492,12 +591,17 @@ export function StoreProvider({ children }) {
   const value = {
     cart,
     totals,
-    loyaltyStamps,
-    lastStampedIndex,
     products,
-    orders,
-    users,
+    productsLoaded,
     currentUser,
+    authReady,
+    authConfig,
+    favoriteIds,
+    favoriteProducts,
+    loyaltyStamps,
+    loyaltyEvents,
+    clubSettings,
+    siteConfig,
     isCartOpen,
     setIsCartOpen,
     isMobileNavOpen,
@@ -516,21 +620,26 @@ export function StoreProvider({ children }) {
     updateItemQuantity,
     removeFromCart,
     clearCart,
-    updateLoyaltyStamps,
-    awardOrderLoyaltyStamp,
+    toggleFavorite,
+    refreshProducts,
+    refreshClubSettings,
+    refreshSiteConfig,
+    refreshUserContext,
+    registerUser,
+    loginUser,
+    loginWithGoogle,
+    updateProfile,
+    logoutUser,
     addProduct,
     updateProduct,
     toggleProductAvailability,
     deleteProduct,
-    resetProductsToDefault,
     createOrderFromCheckout,
-    updateOrderStatus,
-    registerUser,
-    loginUser,
-    loginAsDemo,
-    updateProfile,
+    fetchAdminCustomers,
     updateCustomerStamps,
-    logoutUser
+    updateClubSettings,
+    updateSiteConfig,
+    fetchSecurityLogs
   };
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

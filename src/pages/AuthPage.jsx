@@ -1,10 +1,10 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import GoogleSignInButton from '../components/GoogleSignInButton.jsx';
 import { EASE_OUT_EXPO } from '../components/MotionPrimitives.jsx';
 import { useStore } from '../context/StoreContext.jsx';
-import { ORDER_STATUS_META } from '../data/adminSeed.js';
-import { LOYALTY_GOAL, formatCurrency, whatsappUrl } from '../data/catalog.js';
+import { CATEGORY_LABELS, DEFAULT_PRODUCT_IMG, LOYALTY_GOAL, formatCurrency } from '../data/catalog.js';
 
 function getInitials(name = '') {
   return (
@@ -30,43 +30,50 @@ function getPasswordStrength(pwd) {
 }
 
 function AccountDashboard() {
-  const { currentUser, orders, loyaltyStamps, updateProfile, logoutUser, showToast } = useStore();
+  const {
+    currentUser,
+    favoriteProducts,
+    toggleFavorite,
+    addToCart,
+    setQuickViewProduct,
+    loyaltyStamps,
+    loyaltyEvents,
+    clubSettings,
+    updateProfile,
+    logoutUser,
+    refreshUserContext,
+    showToast
+  } = useStore();
   const navigate = useNavigate();
 
-  const [activeTab, setActiveTab] = useState('pedidos');
+  const [activeTab, setActiveTab] = useState('favoritos');
   const [profileName, setProfileName] = useState(currentUser?.name || '');
   const [profilePhone, setProfilePhone] = useState(currentUser?.phone || '');
   const [profileAddress, setProfileAddress] = useState(currentUser?.address || '');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (currentUser) {
       setProfileName(currentUser.name || '');
       setProfilePhone(currentUser.phone || '');
       setProfileAddress(currentUser.address || '');
+      refreshUserContext();
     }
-  }, [currentUser]);
+  }, [currentUser, refreshUserContext]);
 
-  const userOrders = useMemo(() => {
-    if (!currentUser) return [];
-    const email = currentUser.email.toLowerCase();
-    return orders.filter(
-      (o) =>
-        (o.customerEmail && o.customerEmail.toLowerCase() === email) ||
-        (currentUser.phone && o.customerPhone === currentUser.phone)
-    );
-  }, [currentUser, orders]);
-
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
     if (!profileName.trim()) {
       showToast('Ingresá tu nombre completo.', 'fa-solid fa-triangle-exclamation');
       return;
     }
-    updateProfile({
+    setSaving(true);
+    await updateProfile({
       name: profileName.trim(),
       phone: profilePhone.trim(),
       address: profileAddress.trim()
     });
+    setSaving(false);
   };
 
   const progressPct = Math.round((loyaltyStamps / LOYALTY_GOAL) * 100);
@@ -97,7 +104,6 @@ function AccountDashboard() {
           </div>
         </div>
 
-        {/* Tarjeta resumen de perfil */}
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
@@ -107,9 +113,17 @@ function AccountDashboard() {
           <div className="bg-gradient-to-r from-[#2E160A] via-[#4A2511] to-[#633318] p-6 text-[#FFF8EC] sm:p-8">
             <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-4">
-                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-[#F9C77A]/40 bg-[#B8761F]/30 font-serif text-xl font-bold text-[#F9C77A]">
-                  {getInitials(currentUser.name)}
-                </div>
+                {currentUser.avatarUrl ? (
+                  <img
+                    src={currentUser.avatarUrl}
+                    alt={currentUser.name}
+                    className="h-16 w-16 shrink-0 rounded-2xl border border-[#F9C77A]/40 object-cover"
+                  />
+                ) : (
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-[#F9C77A]/40 bg-[#B8761F]/30 font-serif text-xl font-bold text-[#F9C77A]">
+                    {getInitials(currentUser.name)}
+                  </div>
+                )}
                 <div>
                   <div className="mb-1 flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F9C77A]/20 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#F9C77A]">
@@ -124,8 +138,8 @@ function AccountDashboard() {
 
               <div className="grid grid-cols-2 gap-3 sm:flex sm:items-center">
                 <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-2.5 text-center backdrop-blur-sm">
-                  <div className="text-lg font-bold text-[#F9C77A]">{userOrders.length}</div>
-                  <div className="text-[11px] text-[#FCEBCB]/80">Pedidos</div>
+                  <div className="text-lg font-bold text-[#F9C77A]">{favoriteProducts.length}</div>
+                  <div className="text-[11px] text-[#FCEBCB]/80">Favoritos</div>
                 </div>
                 <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-2.5 text-center backdrop-blur-sm">
                   <div className="text-lg font-bold text-[#F9C77A]">
@@ -137,12 +151,11 @@ function AccountDashboard() {
             </div>
           </div>
 
-          {/* Tabs de Cuenta */}
           <div className="flex gap-2 overflow-x-auto border-b border-[#4A2511]/10 bg-[#FFFDF8] px-4 py-3 sm:px-8">
             {[
-              { id: 'pedidos', label: 'Mis Pedidos', icon: 'fa-solid fa-bag-shopping' },
-              { id: 'datos', label: 'Mis Datos', icon: 'fa-regular fa-id-card' },
-              { id: 'club', label: 'Club Ambrosía', icon: 'fa-solid fa-award' }
+              { id: 'favoritos', label: `Mis Favoritos (${favoriteProducts.length})`, icon: 'fa-solid fa-heart' },
+              { id: 'club', label: 'Club Ambrosía', icon: 'fa-solid fa-award' },
+              { id: 'datos', label: 'Mis Datos', icon: 'fa-regular fa-id-card' }
             ].map((tab) => {
               const active = activeTab === tab.id;
               return (
@@ -163,81 +176,148 @@ function AccountDashboard() {
           </div>
 
           <div className="p-5 sm:p-8">
-            {activeTab === 'pedidos' && (
+            {activeTab === 'favoritos' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="font-serif text-xl font-bold text-[#3B1E0E]">Historial de pedidos</h2>
+                    <h2 className="font-serif text-xl font-bold text-[#3B1E0E]">Tus productos favoritos</h2>
                     <p className="text-xs text-[#76553C] sm:text-sm">
-                      Seguí el estado de tus compras recientes en Ambrosía Bakery.
+                      Guardá tus cookies, tortas y boxes preferidos para pedirlos más rápido.
                     </p>
                   </div>
                   <Link to="/carta" className="btn btn-primary btn-sm">
-                    <i className="fa-solid fa-cookie-bite"></i> Hacer nuevo pedido
+                    <i className="fa-solid fa-cookie-bite"></i> Explorar la Carta
                   </Link>
                 </div>
 
-                {userOrders.length === 0 ? (
+                {favoriteProducts.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-[#4A2511]/20 bg-[#FFF8EC]/60 p-8 text-center">
-                    <i className="fa-solid fa-basket-shopping mb-3 text-3xl text-[#B8761F]"></i>
-                    <h3 className="font-serif text-lg font-bold text-[#3B1E0E]">Todavía no tenés pedidos registrados</h3>
+                    <i className="fa-regular fa-heart mb-3 text-3xl text-[#B8761F]"></i>
+                    <h3 className="font-serif text-lg font-bold text-[#3B1E0E]">Todavía no guardaste favoritos</h3>
                     <p className="mx-auto mt-1 max-w-md text-sm text-[#76553C]">
-                      Armá tu canasta en nuestra carta y al confirmar tu pedido aparecerá aquí automáticamente.
+                      Tocá el corazón en cualquier producto de la Carta para tenerlo siempre a mano acá en tu perfil.
                     </p>
                   </div>
                 ) : (
-                  <div className="space-y-3">
-                    {userOrders.map((order) => {
-                      const statusMeta = ORDER_STATUS_META[order.status] || ORDER_STATUS_META.pendiente;
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {favoriteProducts.map((product) => {
+                      const isAvailable = product.available !== false;
                       return (
                         <div
-                          key={order.id}
-                          className="rounded-2xl border border-[#4A2511]/12 bg-[#FFFDF9] p-4 transition hover:border-[#B8761F]/40 sm:p-5"
+                          key={product.id}
+                          className="flex gap-3.5 rounded-2xl border border-[#4A2511]/12 bg-[#FFFDF9] p-3.5 transition hover:border-[#B8761F]/40"
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#4A2511]/8 pb-3">
-                            <div className="flex flex-wrap items-center gap-2.5">
-                              <span className="font-serif text-base font-bold text-[#3B1E0E]">#{order.id}</span>
-                              <span className="text-xs text-[#76553C]">
-                                <i className="fa-regular fa-calendar mr-1"></i>
-                                {order.deliveryDate} · {order.deliveryTime}
+                          <img
+                            src={product.image || DEFAULT_PRODUCT_IMG}
+                            alt={product.name}
+                            onClick={() => setQuickViewProduct(product)}
+                            className="h-20 w-20 shrink-0 cursor-pointer rounded-xl object-cover"
+                          />
+                          <div className="flex min-w-0 flex-1 flex-col justify-between">
+                            <div>
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-[#B8761F]">
+                                  {CATEGORY_LABELS[product.category] || product.category}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleFavorite(product.id)}
+                                  aria-label={`Quitar ${product.name} de favoritos`}
+                                  className="text-rose-500 transition hover:scale-110"
+                                  title="Quitar de favoritos"
+                                >
+                                  <i className="fa-solid fa-heart"></i>
+                                </button>
+                              </div>
+                              <h3
+                                onClick={() => setQuickViewProduct(product)}
+                                className="cursor-pointer truncate font-serif text-base font-bold text-[#3B1E0E]"
+                              >
+                                {product.name}
+                              </h3>
+                              <span className="text-sm font-bold text-[#4A2511]">
+                                {formatCurrency(product.basePrice)}
                               </span>
                             </div>
-                            <span
-                              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${statusMeta.badgeClass}`}
-                            >
-                              <i className={statusMeta.icon}></i> {statusMeta.label}
-                            </span>
-                          </div>
 
-                          <div className="mt-3 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-                            <ul className="space-y-1 text-sm text-[#4A2511]">
-                              {order.items.map((item, idx) => (
-                                <li key={`${order.id}-${idx}`}>
-                                  <strong>{item.quantity}x</strong> {item.name}{' '}
-                                  <span className="text-xs text-[#76553C]">({item.variantName})</span>
-                                </li>
-                              ))}
-                              <li className="pt-1 text-xs text-[#76553C]">
-                                <i className="fa-solid fa-location-dot mr-1 text-[#B8761F]"></i>
-                                {order.address} · {order.paymentMethod}
-                              </li>
-                            </ul>
-
-                            <div className="flex items-center justify-between gap-4 sm:flex-col sm:items-end">
-                              <span className="text-lg font-bold text-[#4A2511]">{formatCurrency(order.total)}</span>
-                              <a
-                                href={whatsappUrl(`Hola! Quería consultar por mi pedido #${order.id} 🍪`)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1B8A44] hover:underline"
-                              >
-                                <i className="fa-brands fa-whatsapp"></i> Consultar estado
-                              </a>
+                            <div className="mt-2 flex items-center gap-2">
+                              {isAvailable ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => addToCart(product.id, 0, 1, e.currentTarget, product.image)}
+                                  className="rounded-full bg-[#4A2511] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#2E160A]"
+                                >
+                                  <i className="fa-solid fa-plus mr-1"></i> Agregar
+                                </button>
+                              ) : (
+                                <span className="rounded-full bg-rose-100 px-2.5 py-1 text-[11px] font-bold text-rose-800">
+                                  Sin stock
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
                       );
                     })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'club' && (
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-[#B8761F]/25 bg-gradient-to-br from-[#FFF8EC] to-[#FCEBCB]/55 p-6">
+                  <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                    <div>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#B8761F]">
+                        <i className="fa-solid fa-award"></i> Tarjeta de Fidelidad Verificada
+                      </span>
+                      <h2 className="mt-1 font-serif text-2xl font-bold text-[#3B1E0E]">
+                        Llevás {loyaltyStamps} de {LOYALTY_GOAL} sellos
+                      </h2>
+                      <p className="mt-1 text-sm text-[#76553C]">
+                        Premio al completar {LOYALTY_GOAL} compras:{' '}
+                        <strong>{clubSettings.reward8Title}</strong>.
+                      </p>
+                      {clubSettings.midRewardEnabled && (
+                        <p className="mt-1 text-xs font-semibold text-[#B8761F]">
+                          <i className="fa-solid fa-star mr-1"></i>
+                          Recompensa intermedia (4ª compra): {clubSettings.midRewardTitle}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/club')}
+                      className="btn btn-primary shrink-0"
+                    >
+                      <i className="fa-solid fa-stamp"></i> Ver mi Tarjeta Club
+                    </button>
+                  </div>
+
+                  <div className="mt-5 h-3 w-full overflow-hidden rounded-full bg-white/90 p-0.5 shadow-inner">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#B8761F] to-[#4A2511] transition-all duration-500"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {loyaltyEvents.length > 0 && (
+                  <div className="rounded-2xl border border-[#4A2511]/10 bg-[#FFFDF9] p-4">
+                    <h3 className="mb-2.5 text-xs font-bold uppercase tracking-wide text-[#76553C]">
+                      Movimientos de sellos acreditados
+                    </h3>
+                    <ul className="divide-y divide-[#4A2511]/8 text-xs text-[#4A2511] sm:text-sm">
+                      {loyaltyEvents.map((ev) => (
+                        <li key={ev.id} className="flex items-center justify-between gap-2 py-2">
+                          <span>{ev.note || 'Movimiento de sello'}</span>
+                          <span className="shrink-0 font-bold">
+                            {ev.delta > 0 ? `+${ev.delta}` : ev.delta} → {ev.stampsAfter}/{LOYALTY_GOAL}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
               </div>
@@ -292,44 +372,10 @@ function AccountDashboard() {
                   />
                 </div>
 
-                <button type="submit" className="btn btn-primary">
-                  <i className="fa-solid fa-floppy-disk"></i> Guardar cambios
+                <button type="submit" disabled={saving} className="btn btn-primary disabled:opacity-60">
+                  <i className="fa-solid fa-floppy-disk"></i> {saving ? 'Guardando...' : 'Guardar cambios'}
                 </button>
               </form>
-            )}
-
-            {activeTab === 'club' && (
-              <div className="rounded-2xl border border-[#B8761F]/25 bg-gradient-to-br from-[#FFF8EC] to-[#FCEBCB]/55 p-6">
-                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                  <div>
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#B8761F]">
-                      <i className="fa-solid fa-award"></i> Tarjeta de Fidelidad
-                    </span>
-                    <h2 className="mt-1 font-serif text-2xl font-bold text-[#3B1E0E]">
-                      Llevás {loyaltyStamps} de {LOYALTY_GOAL} sellos
-                    </h2>
-                    <p className="mt-1 text-sm text-[#76553C]">
-                      {loyaltyStamps >= LOYALTY_GOAL
-                        ? '¡Completaste tu tarjeta! Ya podés canjear tu Box x4 Cookies Clásicas o 15% OFF en torta.'
-                        : `Te faltan ${LOYALTY_GOAL - loyaltyStamps} sellos para tu premio Ambrosía.`}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/club')}
-                    className="btn btn-primary shrink-0"
-                  >
-                    <i className="fa-solid fa-stamp"></i> Ver mi Tarjeta Club
-                  </button>
-                </div>
-
-                <div className="mt-5 h-3 w-full overflow-hidden rounded-full bg-white/90 p-0.5 shadow-inner">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#B8761F] to-[#4A2511] transition-all duration-500"
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
-              </div>
             )}
           </div>
         </motion.div>
@@ -339,7 +385,7 @@ function AccountDashboard() {
 }
 
 export default function AuthPage({ defaultTab = 'login' }) {
-  const { currentUser, loginUser, registerUser, loginAsDemo, showToast } = useStore();
+  const { currentUser, authConfig, loginUser, registerUser } = useStore();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -347,21 +393,18 @@ export default function AuthPage({ defaultTab = 'login' }) {
   const [tab, setTab] = useState(initialTab);
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [forgotHint, setForgotHint] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  // Estado Iniciar Sesión
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
-  const [rememberMe, setRememberMe] = useState(true);
+  const [honeypot, setHoneypot] = useState('');
 
-  // Estado Crear Cuenta
   const [regName, setRegName] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regAddress, setRegAddress] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirm, setRegConfirm] = useState('');
-  const [regNewsletter, setRegNewsletter] = useState(true);
 
   useEffect(() => {
     setTab(defaultTab);
@@ -374,14 +417,16 @@ export default function AuthPage({ defaultTab = 'login' }) {
 
   const strength = getPasswordStrength(regPassword);
 
-  const handleLoginSubmit = (e) => {
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     if (!loginEmail.trim() || !loginPassword) {
       setErrorMsg('Completá tu correo electrónico y contraseña.');
       return;
     }
-    const res = loginUser({ email: loginEmail, password: loginPassword });
+    setSubmitting(true);
+    const res = await loginUser({ email: loginEmail, password: loginPassword, _hp: honeypot });
+    setSubmitting(false);
     if (!res.ok) {
       setErrorMsg(res.error);
       return;
@@ -391,7 +436,7 @@ export default function AuthPage({ defaultTab = 'login' }) {
     }
   };
 
-  const handleRegisterSubmit = (e) => {
+  const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     if (!regName.trim() || !regEmail.trim() || !regPhone.trim()) {
@@ -406,23 +451,18 @@ export default function AuthPage({ defaultTab = 'login' }) {
       setErrorMsg('Las contraseñas no coinciden.');
       return;
     }
-    const res = registerUser({
+    setSubmitting(true);
+    const res = await registerUser({
       name: regName,
       phone: regPhone,
       email: regEmail,
       address: regAddress,
-      password: regPassword
+      password: regPassword,
+      _hp: honeypot
     });
+    setSubmitting(false);
     if (!res.ok) {
       setErrorMsg(res.error);
-      return;
-    }
-  };
-
-  const handleDemo = (role) => {
-    const user = loginAsDemo(role);
-    if (user?.role === 'admin') {
-      navigate('/admin');
     }
   };
 
@@ -434,9 +474,17 @@ export default function AuthPage({ defaultTab = 'login' }) {
             <i className="fa-solid fa-arrow-left"></i> Volver al inicio
           </Link>
           <span className="text-xs font-semibold text-[#76553C]">
-            <i className="fa-solid fa-shield-heart mr-1 text-[#B8761F]"></i> Club Ambrosía & Pedidos
+            <i className="fa-solid fa-shield-heart mr-1 text-[#B8761F]"></i> Club Ambrosía & Favoritos
           </span>
         </div>
+
+        {!authConfig.dbConfigured && (
+          <div className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-950 sm:text-sm">
+            <i className="fa-solid fa-database mr-1.5 text-amber-700"></i>
+            Base de datos Neon aún no conectada en este entorno. Configurá <code>DATABASE_URL</code> en{' '}
+            <code>.env.local</code> o Vercel.
+          </div>
+        )}
 
         <motion.div
           initial={{ opacity: 0, y: 18 }}
@@ -454,61 +502,34 @@ export default function AuthPage({ defaultTab = 'login' }) {
                 Tu mesa dulce, ahora más cerca.
               </h1>
               <p className="mt-2.5 text-sm leading-relaxed text-[#FCEBCB]/85">
-                Creá tu cuenta o iniciá sesión para guardar tus direcciones en Concepción del Uruguay, seguir tus pedidos y acumular sellos en el Club Ambrosía.
+                Creá tu cuenta o iniciá sesión con tu correo o con Google para acceder a tu Tarjeta Club Ambrosía y guardar tus favoritos.
               </p>
 
               <ul className="mt-6 space-y-3 text-xs text-[#FCEBCB]/90 sm:text-sm">
                 <li className="flex items-start gap-2.5">
                   <i className="fa-solid fa-circle-check mt-0.5 text-[#F9C77A]"></i>
-                  <span>Seguimiento de pedidos desde el horno hasta tu entrega.</span>
+                  <span>Activás tu Tarjeta personal del Club Ambrosía (exclusiva para usuarios registrados).</span>
+                </li>
+                <li className="flex items-start gap-2.5">
+                  <i className="fa-solid fa-heart mt-0.5 text-[#F9C77A]"></i>
+                  <span>Guardás tus cookies y tortas favoritas en tu perfil.</span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <i className="fa-solid fa-circle-check mt-0.5 text-[#F9C77A]"></i>
-                  <span>Checkout precargado con tu nombre, WhatsApp y dirección.</span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <i className="fa-solid fa-circle-check mt-0.5 text-[#F9C77A]"></i>
-                  <span>1 sello de regalo automático al crear tu cuenta hoy.</span>
+                  <span>Checkout más rápido con tu nombre, WhatsApp y dirección precargados.</span>
                 </li>
               </ul>
             </div>
 
-            {/* Accesos Demo */}
-            <div className="mt-8 rounded-2xl border border-white/15 bg-black/20 p-4 backdrop-blur-sm">
-              <p className="mb-2.5 text-[11px] font-bold uppercase tracking-wider text-[#F9C77A]">
-                <i className="fa-solid fa-wand-magic-sparkles mr-1"></i> Accesos Demo (Vista previa)
-              </p>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
-                <button
-                  type="button"
-                  onClick={() => handleDemo('customer')}
-                  className="flex items-center justify-between rounded-xl border border-white/15 bg-white/10 px-3.5 py-2.5 text-left text-xs transition hover:bg-white/20"
-                >
-                  <div>
-                    <div className="font-bold text-white">Entrar como Cliente</div>
-                    <div className="text-[11px] text-[#FCEBCB]/75">valentina@ejemplo.com · cookies123</div>
-                  </div>
-                  <i className="fa-solid fa-arrow-right text-[#F9C77A]"></i>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDemo('admin')}
-                  className="flex items-center justify-between rounded-xl border border-[#F9C77A]/35 bg-[#B8761F]/30 px-3.5 py-2.5 text-left text-xs transition hover:bg-[#B8761F]/45"
-                >
-                  <div>
-                    <div className="font-bold text-[#F9C77A]">Entrar al Panel Admin</div>
-                    <div className="text-[11px] text-[#FCEBCB]/80">admin@ambrosiabakery.com · ambrosia2026</div>
-                  </div>
-                  <i className="fa-solid fa-shield-halved text-[#F9C77A]"></i>
-                </button>
-              </div>
+            <div className="mt-8 rounded-2xl border border-white/15 bg-black/20 p-4 text-xs text-[#FCEBCB]/85 backdrop-blur-sm">
+              <i className="fa-solid fa-award mr-1.5 text-[#F9C77A]"></i>
+              Cada compra confirmada suma 1 sello validado por nuestro equipo hasta completar tu premio.
             </div>
           </div>
 
           {/* Columna Formularios */}
           <div className="p-6 sm:p-8 lg:col-span-7">
-            {/* Switcher Iniciar sesión / Crear cuenta */}
-            <div className="mb-6 grid grid-cols-2 rounded-2xl bg-[#FFF8EC] p-1.5 ring-1 ring-[#4A2511]/10">
+            <div className="mb-5 grid grid-cols-2 rounded-2xl bg-[#FFF8EC] p-1.5 ring-1 ring-[#4A2511]/10">
               <button
                 type="button"
                 onClick={() => {
@@ -539,6 +560,22 @@ export default function AuthPage({ defaultTab = 'login' }) {
               </button>
             </div>
 
+            {/* Login Social con Google */}
+            <div className="mb-4">
+              <GoogleSignInButton
+                onSuccess={(user) => {
+                  if (user?.role === 'admin') navigate('/admin');
+                }}
+              />
+              <div className="my-4 flex items-center gap-3">
+                <span className="h-px flex-1 bg-[#4A2511]/12" />
+                <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider text-[#A08467]">
+                  o con tu correo
+                </span>
+                <span className="h-px flex-1 bg-[#4A2511]/12" />
+              </div>
+            </div>
+
             {errorMsg && (
               <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800 sm:text-sm">
                 <i className="fa-solid fa-circle-exclamation mt-0.5"></i>
@@ -557,29 +594,29 @@ export default function AuthPage({ defaultTab = 'login' }) {
                   onSubmit={handleLoginSubmit}
                   className="space-y-4"
                 >
-                  <div>
-                    <h2 className="font-serif text-xl font-bold text-[#3B1E0E]">¡Qué bueno verte de nuevo!</h2>
-                    <p className="text-xs text-[#76553C] sm:text-sm">
-                      Ingresá con tu correo y contraseña para acceder a tu cuenta.
-                    </p>
-                  </div>
-
+                  <input
+                    type="text"
+                    name="website"
+                    value={honeypot}
+                    onChange={(e) => setHoneypot(e.target.value)}
+                    tabIndex={-1}
+                    autoComplete="off"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -left-[9999px] h-0 w-0 opacity-0"
+                  />
                   <div>
                     <label htmlFor="loginEmail" className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-[#5E3219]">
                       Correo electrónico *
                     </label>
-                    <div className="relative">
-                      <i className="fa-regular fa-envelope pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-[#A08467]"></i>
-                      <input
-                        id="loginEmail"
-                        type="email"
-                        value={loginEmail}
-                        onChange={(e) => setLoginEmail(e.target.value)}
-                        placeholder="tu@correo.com"
-                        className="w-full rounded-xl border border-[#4A2511]/20 bg-[#FFFDF9] py-2.5 pl-10 pr-4 text-sm text-[#3B1E0E] outline-none transition focus:border-[#B8761F] focus:ring-2 focus:ring-[#B8761F]/15"
-                        required
-                      />
-                    </div>
+                    <input
+                      id="loginEmail"
+                      type="email"
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      placeholder="tu@correo.com"
+                      className="w-full rounded-xl border border-[#4A2511]/20 bg-[#FFFDF9] px-3.5 py-2.5 text-sm text-[#3B1E0E] outline-none transition focus:border-[#B8761F]"
+                      required
+                    />
                   </div>
 
                   <div>
@@ -587,14 +624,13 @@ export default function AuthPage({ defaultTab = 'login' }) {
                       Contraseña *
                     </label>
                     <div className="relative">
-                      <i className="fa-solid fa-lock pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-[#A08467]"></i>
                       <input
                         id="loginPass"
                         type={showPassword ? 'text' : 'password'}
                         value={loginPassword}
                         onChange={(e) => setLoginPassword(e.target.value)}
                         placeholder="••••••••"
-                        className="w-full rounded-xl border border-[#4A2511]/20 bg-[#FFFDF9] py-2.5 pl-10 pr-11 text-sm text-[#3B1E0E] outline-none transition focus:border-[#B8761F] focus:ring-2 focus:ring-[#B8761F]/15"
+                        className="w-full rounded-xl border border-[#4A2511]/20 bg-[#FFFDF9] px-3.5 py-2.5 pr-11 text-sm text-[#3B1E0E] outline-none transition focus:border-[#B8761F]"
                         required
                       />
                       <button
@@ -608,36 +644,13 @@ export default function AuthPage({ defaultTab = 'login' }) {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <label className="flex cursor-pointer items-center gap-2 font-medium text-[#5E3219]">
-                      <input
-                        type="checkbox"
-                        checked={rememberMe}
-                        onChange={(e) => setRememberMe(e.target.checked)}
-                        className="accent-[#4A2511]"
-                      />
-                      Mantener sesión iniciada
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForgotHint((p) => !p);
-                        showToast('Podés usar los accesos demo de la izquierda para probar.', 'fa-solid fa-circle-info');
-                      }}
-                      className="font-semibold text-[#B8761F] hover:underline"
-                    >
-                      ¿Olvidaste tu contraseña?
-                    </button>
-                  </div>
-
-                  {forgotHint && (
-                    <div className="rounded-xl border border-[#B8761F]/30 bg-[#FFF8EC] p-3 text-xs text-[#5E3219]">
-                      En esta demo podés ingresar instantáneamente con los botones de <strong>Acceso Demo</strong> o crear una cuenta nueva en segundos.
-                    </div>
-                  )}
-
-                  <button type="submit" className="btn btn-primary w-full justify-center py-3 text-sm">
-                    <i className="fa-solid fa-right-to-bracket"></i> Ingresar a mi cuenta
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="btn btn-primary w-full justify-center py-3 text-sm disabled:opacity-60"
+                  >
+                    <i className="fa-solid fa-right-to-bracket"></i>{' '}
+                    {submitting ? 'Ingresando...' : 'Ingresar a mi cuenta'}
                   </button>
 
                   <p className="pt-1 text-center text-xs text-[#76553C]">
@@ -664,13 +677,16 @@ export default function AuthPage({ defaultTab = 'login' }) {
                   onSubmit={handleRegisterSubmit}
                   className="space-y-3.5"
                 >
-                  <div>
-                    <h2 className="font-serif text-xl font-bold text-[#3B1E0E]">Creá tu cuenta Ambrosía</h2>
-                    <p className="text-xs text-[#76553C] sm:text-sm">
-                      Te regalamos tu primer sello del Club apenas te registrás.
-                    </p>
-                  </div>
-
+                  <input
+                    type="text"
+                    name="companyUrl"
+                    value={honeypot}
+                    onChange={(e) => setHoneypot(e.target.value)}
+                    tabIndex={-1}
+                    autoComplete="off"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -left-[9999px] h-0 w-0 opacity-0"
+                  />
                   <div className="grid gap-3.5 sm:grid-cols-2">
                     <div>
                       <label htmlFor="regName" className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#5E3219]">
@@ -681,7 +697,7 @@ export default function AuthPage({ defaultTab = 'login' }) {
                         type="text"
                         value={regName}
                         onChange={(e) => setRegName(e.target.value)}
-                        placeholder="Ej: Sofía Martínez"
+                        placeholder="Tu nombre"
                         className="w-full rounded-xl border border-[#4A2511]/20 bg-[#FFFDF9] px-3.5 py-2.5 text-sm text-[#3B1E0E] outline-none focus:border-[#B8761F]"
                         required
                       />
@@ -712,7 +728,7 @@ export default function AuthPage({ defaultTab = 'login' }) {
                         type="email"
                         value={regEmail}
                         onChange={(e) => setRegEmail(e.target.value)}
-                        placeholder="sofia@correo.com"
+                        placeholder="tu@correo.com"
                         className="w-full rounded-xl border border-[#4A2511]/20 bg-[#FFFDF9] px-3.5 py-2.5 text-sm text-[#3B1E0E] outline-none focus:border-[#B8761F]"
                         required
                       />
@@ -726,7 +742,7 @@ export default function AuthPage({ defaultTab = 'login' }) {
                         type="text"
                         value={regAddress}
                         onChange={(e) => setRegAddress(e.target.value)}
-                        placeholder="Bv. Balbín 1234"
+                        placeholder="Calle y altura"
                         className="w-full rounded-xl border border-[#4A2511]/20 bg-[#FFFDF9] px-3.5 py-2.5 text-sm text-[#3B1E0E] outline-none focus:border-[#B8761F]"
                       />
                     </div>
@@ -774,27 +790,23 @@ export default function AuthPage({ defaultTab = 'login' }) {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <label className="flex cursor-pointer items-center gap-2 text-[#5E3219]">
-                      <input
-                        type="checkbox"
-                        checked={regNewsletter}
-                        onChange={(e) => setRegNewsletter(e.target.checked)}
-                        className="accent-[#4A2511]"
-                      />
-                      Quiero recibir novedades de horneadas y promos del Club
-                    </label>
+                  <div className="flex justify-end text-xs">
                     <button
                       type="button"
                       onClick={() => setShowPassword((p) => !p)}
                       className="font-semibold text-[#76553C] hover:text-[#3B1E0E]"
                     >
-                      {showPassword ? 'Ocultar claves' : 'Ver claves'}
+                      {showPassword ? 'Ocultar contraseñas' : 'Ver contraseñas'}
                     </button>
                   </div>
 
-                  <button type="submit" className="btn btn-primary w-full justify-center py-3 text-sm">
-                    <i className="fa-solid fa-user-plus"></i> Crear mi cuenta
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="btn btn-primary w-full justify-center py-3 text-sm disabled:opacity-60"
+                  >
+                    <i className="fa-solid fa-user-plus"></i>{' '}
+                    {submitting ? 'Creando cuenta...' : 'Crear mi cuenta'}
                   </button>
 
                   <p className="pt-1 text-center text-xs text-[#76553C]">

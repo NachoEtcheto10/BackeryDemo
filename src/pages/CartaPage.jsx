@@ -13,11 +13,14 @@ import {
 } from '../data/catalog.js';
 
 export default function CartaPage() {
-  const { products, addToCart, setQuickViewProduct } = useStore();
+  const { products, favoriteIds, toggleFavorite, addToCart, setQuickViewProduct } = useStore();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const initialCat = searchParams.get('cat');
-  const validInitialCat = initialCat && (initialCat === 'all' || CATEGORY_LABELS[initialCat]) ? initialCat : 'all';
+  const validInitialCat =
+    initialCat && (initialCat === 'all' || initialCat === 'favorites' || CATEGORY_LABELS[initialCat])
+      ? initialCat
+      : 'all';
 
   const [filter, setFilter] = useState(validInitialCat);
   const [search, setSearch] = useState('');
@@ -25,7 +28,7 @@ export default function CartaPage() {
 
   useEffect(() => {
     const paramCat = searchParams.get('cat');
-    if (paramCat && (paramCat === 'all' || CATEGORY_LABELS[paramCat])) {
+    if (paramCat && (paramCat === 'all' || paramCat === 'favorites' || CATEGORY_LABELS[paramCat])) {
       setFilter(paramCat);
     }
   }, [searchParams]);
@@ -40,19 +43,35 @@ export default function CartaPage() {
   };
 
   const countsByCategory = useMemo(() => {
-    const counts = { all: products.length };
+    const counts = {
+      all: products.length,
+      favorites: products.filter((p) => favoriteIds.includes(p.id)).length
+    };
     CATEGORY_FILTERS.forEach((cat) => {
       if (cat.id !== 'all') {
         counts[cat.id] = products.filter((p) => p.category === cat.id).length;
       }
     });
     return counts;
-  }, [products]);
+  }, [favoriteIds, products]);
+
+  const allCategoryFilters = useMemo(
+    () => [
+      ...CATEGORY_FILTERS,
+      { id: 'favorites', name: 'Favoritos', icon: 'fa-solid fa-heart' }
+    ],
+    []
+  );
 
   const filteredProducts = useMemo(() => {
     const query = normalizeText(search);
     const list = products.filter((product) => {
-      const matchesCat = filter === 'all' || product.category === filter;
+      const matchesCat =
+        filter === 'all'
+          ? true
+          : filter === 'favorites'
+            ? favoriteIds.includes(product.id)
+            : product.category === filter;
       const matchesQuery =
         !query ||
         normalizeText(product.name).includes(query) ||
@@ -71,7 +90,7 @@ export default function CartaPage() {
       return [...list].sort((a, b) => a.name.localeCompare(b.name, 'es'));
     }
     return list;
-  }, [filter, products, search, sort]);
+  }, [favoriteIds, filter, products, search, sort]);
 
   return (
     <>
@@ -100,7 +119,7 @@ export default function CartaPage() {
 
           <div className="catalog-toolbar">
             <div className="categories-scroll-wrapper">
-              {CATEGORY_FILTERS.map((cat) => {
+              {allCategoryFilters.map((cat) => {
                 const isActive = filter === cat.id;
                 return (
                   <motion.button
@@ -241,6 +260,27 @@ export default function CartaPage() {
                             </span>
                           )
                         )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleFavorite(product.id);
+                          }}
+                          aria-label={
+                            favoriteIds.includes(product.id)
+                              ? `Quitar ${product.name} de favoritos`
+                              : `Guardar ${product.name} en favoritos`
+                          }
+                          aria-pressed={favoriteIds.includes(product.id)}
+                          title={favoriteIds.includes(product.id) ? 'Quitar de favoritos' : 'Guardar en favoritos'}
+                          className={`absolute right-2.5 top-2.5 z-10 flex h-9 w-9 items-center justify-center rounded-full shadow-md backdrop-blur-sm transition hover:scale-110 ${
+                            favoriteIds.includes(product.id)
+                              ? 'bg-rose-500 text-white'
+                              : 'bg-white/90 text-[#4A2511] hover:bg-white'
+                          }`}
+                        >
+                          <i className={favoriteIds.includes(product.id) ? 'fa-solid fa-heart' : 'fa-regular fa-heart'}></i>
+                        </button>
                         <button
                           type="button"
                           className="product-quick-view-btn"

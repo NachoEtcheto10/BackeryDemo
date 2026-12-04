@@ -18,7 +18,7 @@ export default function CheckoutModal() {
     setIsCheckoutOpen,
     setSuccessOrder,
     clearCart,
-    awardOrderLoyaltyStamp,
+    showToast,
     createOrderFromCheckout
   } = useStore();
 
@@ -33,6 +33,8 @@ export default function CheckoutModal() {
   const [orderTime, setOrderTime] = useState('Mañana (8:30 a 12:00 hs)');
   const [dedication, setDedication] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('Transferencia Bancaria');
+  const [honeypot, setHoneypot] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (isCheckoutOpen && currentUser) {
@@ -46,8 +48,10 @@ export default function CheckoutModal() {
 
   const isShipping = deliveryType === 'shipping';
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
     const orderCode = `AMB-${Math.floor(1000 + Math.random() * 9000)}`;
 
     let waMessage = `*NUEVO PEDIDO - AMBROSÍA BAKERY* 🍪\n`;
@@ -93,32 +97,41 @@ export default function CheckoutModal() {
     waMessage += `¡Hola! Acabo de armar mi pedido en la web y quisiera confirmarlo para coordinar el pago. Muchas gracias.`;
 
     const waUrl = whatsappUrl(waMessage);
+
+    try {
+      await createOrderFromCheckout({
+        orderCode: `#${orderCode}`,
+        customerName: name.trim(),
+        customerEmail: currentUser?.email || '',
+        customerPhone: phone.trim(),
+        deliveryType,
+        address: isShipping ? address.trim() : `Retiro en ${BUSINESS_CONFIG.shortAddress}`,
+        deliveryDate: orderDate,
+        deliveryTime: orderTime,
+        paymentMethod,
+        notes: dedication.trim(),
+        _hp: honeypot,
+        total: totals.total,
+        items: cart.map((item) => ({
+          name: item.name,
+          variantName: item.variantName,
+          quantity: item.quantity,
+          price: item.price
+        }))
+      });
+    } catch (err) {
+      showToast(
+        err.message || 'No se pudo guardar el pedido en la base, pero podés enviarlo por WhatsApp.',
+        'fa-solid fa-triangle-exclamation'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+
     window.open(waUrl, '_blank', 'noopener');
-
-    createOrderFromCheckout({
-      orderCode: `#${orderCode}`,
-      customerName: name.trim(),
-      customerEmail: currentUser?.email || '',
-      customerPhone: phone.trim(),
-      deliveryType,
-      address: isShipping ? address.trim() : `Retiro en ${BUSINESS_CONFIG.shortAddress}`,
-      deliveryDate: orderDate,
-      deliveryTime: orderTime,
-      paymentMethod,
-      notes: dedication.trim(),
-      total: totals.total,
-      items: cart.map((item) => ({
-        name: item.name,
-        variantName: item.variantName,
-        quantity: item.quantity,
-        price: item.price
-      }))
-    });
-
     setIsCheckoutOpen(false);
     setSuccessOrder({ orderCode: `#${orderCode}`, waUrl });
     clearCart();
-    awardOrderLoyaltyStamp();
   };
 
   return (
@@ -149,6 +162,16 @@ export default function CheckoutModal() {
         </div>
 
         <form className="checkout-form" onSubmit={handleSubmit}>
+          <input
+            type="text"
+            name="website"
+            value={honeypot}
+            onChange={(e) => setHoneypot(e.target.value)}
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+            style={{ position: 'absolute', left: '-9999px', width: 0, height: 0, opacity: 0 }}
+          />
           <div className="checkout-sections-wrapper">
             <div className="checkout-block">
               <h4 className="block-title">

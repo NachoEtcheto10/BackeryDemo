@@ -64,9 +64,6 @@ export default function MobileNavDrawer() {
           <Link to="/club" className="mobile-link font-bold text-[#B8761F]" onClick={close}>
             ★ Club Ambrosía (Fidelidad)
           </Link>
-          <a href={homeHref('#eventos')} className="mobile-link" onClick={close}>
-            Alianzas & Eventos
-          </a>
           <a href={homeHref('#contacto')} className="mobile-link" onClick={close}>
             Contacto
           </a>

@@ -1071,28 +1071,51 @@ h1, h2, h3, h4 {
 .categories-scroll-wrapper {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
   gap: 0.6rem;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
   overflow-x: auto;
-  padding: 0.2rem;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding: 0.3rem 0.5rem;
   scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 .categories-scroll-wrapper::-webkit-scrollbar {
   display: none;
+  width: 0;
+  height: 0;
 }
 
-@media (min-width: 1100px) {
+@media (min-width: 768px) {
   .categories-scroll-wrapper {
-    justify-content: center;
+    padding-bottom: 0.6rem;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(184, 118, 31, 0.55) rgba(74, 37, 17, 0.08);
+    -ms-overflow-style: auto;
   }
-}
 
-@media (max-width: 1099px) {
-  /* Insinúa que hay más categorías deslizando */
-  .categories-scroll-wrapper {
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
-    mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
-    padding-right: 36px;
+  .categories-scroll-wrapper::-webkit-scrollbar {
+    display: block;
+    height: 6px;
+  }
+
+  .categories-scroll-wrapper::-webkit-scrollbar-track {
+    background: rgba(74, 37, 17, 0.08);
+    border-radius: 9999px;
+  }
+
+  .categories-scroll-wrapper::-webkit-scrollbar-thumb {
+    background: rgba(184, 118, 31, 0.55);
+    border-radius: 9999px;
+  }
+
+  .categories-scroll-wrapper::-webkit-scrollbar-thumb:hover {
+    background: rgba(74, 37, 17, 0.72);
   }
 }
 

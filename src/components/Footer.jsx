@@ -72,7 +72,6 @@ export default function Footer() {
             <li><a href={homeHref('#cumpleanos')}>Servicios de Cumpleaños</a></li>
             <li><Link to="/club">Tarjeta de Fidelidad</Link></li>
             <li><Link to="/cuenta">Mi Cuenta / Crear Cuenta</Link></li>
-            <li><a href={homeHref('#eventos')}>Alianzas & Colaboraciones</a></li>
             <li><a href={homeHref('#contacto')}>Ubicación y Horarios</a></li>
             <li><a href={homeHref('#faq')}>Preguntas Frecuentes</a></li>
           </ul>

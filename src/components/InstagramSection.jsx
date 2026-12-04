@@ -1,38 +1,18 @@
 import { motion } from 'motion/react';
 import { useState } from 'react';
+import { useStore } from '../context/StoreContext.jsx';
 import { BUSINESS_CONFIG } from '../data/catalog.js';
 import DepthCarousel from './DepthCarousel.jsx';
 import { Reveal } from './MotionPrimitives.jsx';
 
-const INSTA_POSTS = [
-  {
-    image: '/assets/images/real_mostrador.png',
-    alt: 'Mostrador de cookies artesanales en Ambrosía Bakery'
-  },
-  {
-    image: '/assets/images/real_cookies_kinder.png',
-    alt: 'Cookies con Kinder recién salidas del horno en Ambrosía'
-  },
-  {
-    image: '/assets/images/real_cookie_limon.png',
-    alt: 'Cookie artesanal con crema de limón Ambrosía'
-  },
-  {
-    image: '/assets/images/real_boxes_local.png',
-    alt: 'Cajas de cookies y bocados artesanales listas en el local'
-  },
-  {
-    image: '/assets/images/real_box_x6.png',
-    alt: 'Box x6 cookies surtidas de red velvet, arándanos y limón'
-  },
-  {
-    image: '/assets/images/real_cookie_frutos.png',
-    alt: 'Cookie artesanal con frutos rojos y chocolate en Ambrosía'
-  }
-];
-
 export default function InstagramSection() {
+  const { siteConfig } = useStore();
   const [activeIndex, setActiveIndex] = useState(0);
+
+  const posts = (siteConfig.instagramGallery || []).filter((p) => p?.image);
+  if (posts.length === 0) return null;
+
+  const safeIndex = Math.min(activeIndex, posts.length - 1);
 
   return (
     <section className="instagram-section">
@@ -46,7 +26,8 @@ export default function InstagramSection() {
         <Reveal delay={0.08} y={20}>
           <div className="relative mx-auto mt-6 h-[430px] w-full max-w-[1040px] sm:mt-8 sm:h-[520px] md:h-[570px]">
             <DepthCarousel
-              items={INSTA_POSTS}
+              key={posts.map((p) => p.id || p.image.slice(0, 32)).join('|')}
+              items={posts}
               cardWidth={390}
               cardHeight={490}
               radius={20}
@@ -66,7 +47,7 @@ export default function InstagramSection() {
             />
           </div>
           <p className="mt-2 text-xs font-medium text-[#76553C] sm:text-sm">
-            {INSTA_POSTS[activeIndex]?.alt}
+            {posts[safeIndex]?.alt}
           </p>
         </Reveal>
 

@@ -1,36 +1,39 @@
 import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
-import { CATEGORY_OPTIONS, PRODUCT_IMAGE_PRESETS } from '../../data/adminSeed.js';
+import { CATEGORY_OPTIONS } from '../../data/adminSeed.js';
 import { DEFAULT_PRODUCT_IMG } from '../../data/catalog.js';
+import ImageUploadField from './ImageUploadField.jsx';
 
 export default function AdminProductModal({ isOpen, initialProduct, onClose, onSave }) {
   const [name, setName] = useState('');
-  const [category, setCategory] = useState('cookies');
-  const [basePrice, setBasePrice] = useState('3000');
-  const [servings, setServings] = useState('Unidad XL');
+  const [category, setCategory] = useState('');
+  const [basePrice, setBasePrice] = useState('');
+  const [servings, setServings] = useState('');
   const [badge, setBadge] = useState('');
-  const [image, setImage] = useState(PRODUCT_IMAGE_PRESETS[0].url);
+  const [image, setImage] = useState('');
   const [description, setDescription] = useState('');
   const [available, setAvailable] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
     if (initialProduct) {
       setName(initialProduct.name || '');
-      setCategory(initialProduct.category || 'cookies');
-      setBasePrice(String(initialProduct.basePrice ?? 3000));
-      setServings(initialProduct.servings || 'Unidad XL');
+      setCategory(initialProduct.category || '');
+      setBasePrice(initialProduct.basePrice !== undefined ? String(initialProduct.basePrice) : '');
+      setServings(initialProduct.servings || '');
       setBadge(initialProduct.badge || '');
-      setImage(initialProduct.image || PRODUCT_IMAGE_PRESETS[0].url);
+      setImage(initialProduct.image || '');
       setDescription(initialProduct.description || '');
       setAvailable(initialProduct.available !== false);
     } else {
+      // Todo en blanco al crear un producto nuevo
       setName('');
-      setCategory('cookies');
-      setBasePrice('3200');
-      setServings('Unidad XL · 120 g');
-      setBadge('Nueva');
-      setImage(PRODUCT_IMAGE_PRESETS[0].url);
+      setCategory('');
+      setBasePrice('');
+      setServings('');
+      setBadge('');
+      setImage('');
       setDescription('');
       setAvailable(true);
     }
@@ -38,29 +41,33 @@ export default function AdminProductModal({ isOpen, initialProduct, onClose, onS
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!name.trim() || !category) return;
+    setSaving(true);
     const numericPrice = Math.max(0, Number(basePrice) || 0);
     const updatedVariants = initialProduct?.variants?.length
       ? initialProduct.variants.map((v, idx) => (idx === 0 ? { ...v, price: numericPrice } : v))
       : [{ name: servings.trim() || 'Unidad', price: numericPrice }];
 
-    onSave({
-      name: name.trim(),
-      category,
-      basePrice: numericPrice,
-      servings: servings.trim() || 'Unidad',
-      badge: badge.trim() || null,
-      badgeType: badge.trim() ? initialProduct?.badgeType || 'gold' : 'gold',
-      image: image.trim() || DEFAULT_PRODUCT_IMG,
-      description:
-        description.trim() ||
-        'Elaboración artesanal horneada en el día con ingredientes seleccionados.',
-      allergens: initialProduct?.allergens || 'Contiene: Harina de trigo, manteca, huevos y lácteos.',
-      available,
-      variants: updatedVariants
-    });
-    onClose();
+    try {
+      await onSave({
+        name: name.trim(),
+        category,
+        basePrice: numericPrice,
+        servings: servings.trim(),
+        badge: badge.trim() || null,
+        badgeType: badge.trim() ? initialProduct?.badgeType || 'gold' : 'gold',
+        image: image.trim() || DEFAULT_PRODUCT_IMG,
+        description: description.trim(),
+        allergens: initialProduct?.allergens || '',
+        available,
+        variants: updatedVariants
+      });
+      onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -104,7 +111,7 @@ export default function AdminProductModal({ isOpen, initialProduct, onClose, onS
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Ej: Cookie Pistacho & Chocolate Blanco"
+                placeholder="Nombre del producto"
                 className="w-full rounded-xl border border-[#4A2511]/20 bg-[#FFFDF9] px-3.5 py-2.5 text-sm text-[#3B1E0E] outline-none focus:border-[#B8761F]"
                 required
               />
@@ -118,7 +125,11 @@ export default function AdminProductModal({ isOpen, initialProduct, onClose, onS
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full rounded-xl border border-[#4A2511]/20 bg-[#FFFDF9] px-3.5 py-2.5 text-sm text-[#3B1E0E] outline-none focus:border-[#B8761F]"
+                required
               >
+                <option value="" disabled>
+                  Elegir categoría...
+                </option>
                 {CATEGORY_OPTIONS.map((cat) => (
                   <option key={cat.id} value={cat.id}>
                     {cat.label}
@@ -129,14 +140,15 @@ export default function AdminProductModal({ isOpen, initialProduct, onClose, onS
 
             <div>
               <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#5E3219]">
-                Precio base (ARS) *
+                Precio (ARS) *
               </label>
               <input
                 type="number"
                 min="0"
-                step="100"
+                step="50"
                 value={basePrice}
                 onChange={(e) => setBasePrice(e.target.value)}
+                placeholder="0"
                 className="w-full rounded-xl border border-[#4A2511]/20 bg-[#FFFDF9] px-3.5 py-2.5 text-sm text-[#3B1E0E] outline-none focus:border-[#B8761F]"
                 required
               />
@@ -157,53 +169,24 @@ export default function AdminProductModal({ isOpen, initialProduct, onClose, onS
 
             <div>
               <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#5E3219]">
-                Etiqueta destacada (opcional)
+                Etiqueta destacada
               </label>
               <input
                 type="text"
                 value={badge}
                 onChange={(e) => setBadge(e.target.value)}
-                placeholder="La Favorita / Nueva / Derrite"
+                placeholder="Opcional (ej: Nueva, Más Pedida)"
                 className="w-full rounded-xl border border-[#4A2511]/20 bg-[#FFFDF9] px-3.5 py-2.5 text-sm text-[#3B1E0E] outline-none focus:border-[#B8761F]"
               />
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#5E3219]">
-              Foto del producto (preset o URL)
-            </label>
-            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-              <img
-                src={image || DEFAULT_PRODUCT_IMG}
-                alt="Vista previa"
-                className="h-14 w-14 shrink-0 rounded-xl border border-[#4A2511]/15 object-cover"
-              />
-              <div className="grid flex-1 gap-2 sm:grid-cols-2">
-                <select
-                  value={PRODUCT_IMAGE_PRESETS.some((p) => p.url === image) ? image : 'custom'}
-                  onChange={(e) => {
-                    if (e.target.value !== 'custom') setImage(e.target.value);
-                  }}
-                  className="w-full rounded-xl border border-[#4A2511]/20 bg-[#FFFDF9] px-3 py-2 text-xs text-[#3B1E0E] outline-none focus:border-[#B8761F]"
-                >
-                  {PRODUCT_IMAGE_PRESETS.map((preset) => (
-                    <option key={preset.url} value={preset.url}>
-                      {preset.label}
-                    </option>
-                  ))}
-                  <option value="custom">URL personalizada...</option>
-                </select>
-                <input
-                  type="text"
-                  value={image}
-                  onChange={(e) => setImage(e.target.value)}
-                  placeholder="/assets/images/..."
-                  className="w-full rounded-xl border border-[#4A2511]/20 bg-[#FFFDF9] px-3 py-2 text-xs text-[#3B1E0E] outline-none focus:border-[#B8761F]"
-                />
-              </div>
-            </div>
-          </div>
+          <ImageUploadField
+            label="Foto del producto"
+            value={image}
+            onChange={setImage}
+            helperText="Elegí una foto desde la galería o archivos de tu dispositivo."
+          />
 
           <div>
             <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#5E3219]">
@@ -213,7 +196,7 @@ export default function AdminProductModal({ isOpen, initialProduct, onClose, onS
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Contá los ingredientes y por qué es irresistible..."
+              placeholder="Descripción breve del producto..."
               className="w-full rounded-xl border border-[#4A2511]/20 bg-[#FFFDF9] px-3.5 py-2.5 text-sm text-[#3B1E0E] outline-none focus:border-[#B8761F]"
             />
           </div>
@@ -241,8 +224,9 @@ export default function AdminProductModal({ isOpen, initialProduct, onClose, onS
             >
               Cancelar
             </button>
-            <button type="submit" className="btn btn-primary btn-sm px-6">
-              <i className="fa-solid fa-check"></i> {initialProduct ? 'Guardar cambios' : 'Crear producto'}
+            <button type="submit" disabled={saving} className="btn btn-primary btn-sm px-6 disabled:opacity-60">
+              <i className="fa-solid fa-check"></i>{' '}
+              {saving ? 'Guardando...' : initialProduct ? 'Guardar cambios' : 'Crear producto'}
             </button>
           </div>
         </form>

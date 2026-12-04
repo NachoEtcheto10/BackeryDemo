@@ -68,9 +68,6 @@ export default function Header() {
           <a href={homeHref('#cumpleanos')} className="nav-link">
             Cumpleaños
           </a>
-          <a href={homeHref('#eventos')} className="nav-link">
-            Alianzas
-          </a>
           <a href={homeHref('#contacto')} className="nav-link">
             Contacto
           </a>

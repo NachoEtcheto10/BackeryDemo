@@ -1,15 +1,13 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../context/StoreContext.jsx';
 import {
-  BOX_EXTRAS,
-  BOX_FLAVORS,
-  BOX_SPECS,
   formatCurrency,
   formatDateForMessage,
   localDateInputValue,
   whatsappUrl
 } from '../data/catalog.js';
+import { DEFAULT_BOX_BUILDER } from '../data/siteDefaults.js';
 import { EASE_OUT_EXPO, Reveal } from './MotionPrimitives.jsx';
 
 const DEFAULT_BOX_IMG = '/assets/images/box_cookies_regalo.jpg';
@@ -32,12 +30,27 @@ function createPhotoThumbnail(dataUrl, size = 160) {
 }
 
 export default function BoxBuilderSection() {
-  const { addCustomItemToCart } = useStore();
+  const { addCustomItemToCart, siteConfig } = useStore();
   const minDate = localDateInputValue(2);
 
-  const [size, setSize] = useState('box6');
+  const boxSizes = useMemo(() => {
+    const list = siteConfig.boxBuilder?.sizes;
+    return Array.isArray(list) && list.length > 0 ? list : DEFAULT_BOX_BUILDER.sizes;
+  }, [siteConfig.boxBuilder]);
+
+  const boxExtras = useMemo(() => {
+    const list = siteConfig.boxBuilder?.extras;
+    return Array.isArray(list) && list.length > 0 ? list : DEFAULT_BOX_BUILDER.extras;
+  }, [siteConfig.boxBuilder]);
+
+  const boxFlavors = useMemo(() => {
+    const list = siteConfig.boxBuilder?.flavors;
+    return Array.isArray(list) && list.length > 0 ? list : DEFAULT_BOX_BUILDER.flavors;
+  }, [siteConfig.boxBuilder]);
+
+  const [sizeId, setSizeId] = useState('box6');
   const [tier, setTier] = useState('clasicas');
-  const [extra, setExtra] = useState('Sin extra');
+  const [extraVal, setExtraVal] = useState('Sin extra');
   const [selectedFlavors, setSelectedFlavors] = useState([]);
   const [phrase, setPhrase] = useState('');
   const [eventDate, setEventDate] = useState(localDateInputValue(3));
@@ -45,17 +58,40 @@ export default function BoxBuilderSection() {
   const [refPhotos, setRefPhotos] = useState([]);
   const previewImgRef = useRef(null);
 
-  const spec = BOX_SPECS[size] || BOX_SPECS.box6;
-  const currentTier = spec.tiers[tier] || spec.tiers.clasicas;
-  const extraObj = BOX_EXTRAS.find((e) => e.value === extra) || BOX_EXTRAS[0];
-  const maxFlavors = spec.maxFlavors;
-  const trimmedFlavors = selectedFlavors.slice(0, maxFlavors);
-  const maxReached = trimmedFlavors.length >= maxFlavors;
-  const totalPrice = currentTier.price + extraObj.price;
+  useEffect(() => {
+    if (!boxSizes.some((s) => s.id === sizeId)) {
+      setSizeId(boxSizes[0].id);
+    }
+  }, [boxSizes, sizeId]);
 
-  const handleSizeChange = (nextSize) => {
-    setSize(nextSize);
-    const nextMax = BOX_SPECS[nextSize]?.maxFlavors || 3;
+  useEffect(() => {
+    if (!boxExtras.some((e) => e.value === extraVal)) {
+      setExtraVal(boxExtras[0].value);
+    }
+  }, [boxExtras, extraVal]);
+
+  const activeSize = boxSizes.find((s) => s.id === sizeId) || boxSizes[0];
+  const spec = {
+    ...activeSize,
+    tiers: {
+      clasicas: { price: Number(activeSize.clasicasPrice) || 0, label: 'Clásicas' },
+      rellenas: { price: Number(activeSize.rellenasPrice) || 0, label: 'Rellenas' }
+    }
+  };
+  const currentTier = spec.tiers[tier] || spec.tiers.clasicas;
+  const extraObj = boxExtras.find((e) => e.value === extraVal) || boxExtras[0];
+  const extra = extraObj.value;
+  const maxFlavors = Math.max(1, Number(spec.maxFlavors) || 3);
+  const trimmedFlavors = selectedFlavors
+    .filter((name) => boxFlavors.some((f) => f.name === name))
+    .slice(0, maxFlavors);
+  const maxReached = trimmedFlavors.length >= maxFlavors;
+  const totalPrice = currentTier.price + (Number(extraObj.price) || 0);
+
+  const handleSizeChange = (nextSizeId) => {
+    setSizeId(nextSizeId);
+    const nextSpec = boxSizes.find((s) => s.id === nextSizeId);
+    const nextMax = Math.max(1, Number(nextSpec?.maxFlavors) || 3);
     setSelectedFlavors((prev) => prev.slice(0, nextMax));
   };
 
@@ -167,9 +203,9 @@ export default function BoxBuilderSection() {
                 </div>
 
                 <div className="cake-diameters-grid">
-                  {Object.entries(BOX_SPECS).map(([key, item]) => (
+                  {boxSizes.map((item) => (
                     <motion.label
-                      key={key}
+                      key={item.id}
                       whileHover={{ y: -3 }}
                       whileTap={{ scale: 0.96 }}
                       className="cake-diameter-card"
@@ -177,15 +213,15 @@ export default function BoxBuilderSection() {
                       <input
                         type="radio"
                         name="cakeDiameter"
-                        value={key}
-                        checked={size === key}
-                        onChange={() => handleSizeChange(key)}
+                        value={item.id}
+                        checked={activeSize.id === item.id}
+                        onChange={() => handleSizeChange(item.id)}
                       />
                       <div className={`diameter-card-inner ${item.badge ? 'highlight-diameter' : ''}`}>
                         {item.badge && <span className="diameter-badge">{item.badge}</span>}
                         <div className="diameter-visual">
-                          <span className={`diameter-ring ${item.ringClass}`} aria-hidden="true" />
-                          <span className="diameter-cm">{item.shortLabel}</span>
+                          <span className={`diameter-ring ${item.ringClass || 'ring-22'}`} aria-hidden="true" />
+                          <span className="diameter-cm">{item.shortLabel || `x${item.units}`}</span>
                         </div>
                         <div className="diameter-info">
                           <span className="diameter-portions">
@@ -193,7 +229,9 @@ export default function BoxBuilderSection() {
                             <br />
                             Hasta {item.maxFlavors} sabores
                           </span>
-                          <span className="diameter-price">Desde {formatCurrency(item.tiers.clasicas.price)}</span>
+                          <span className="diameter-price">
+                            Desde {formatCurrency(Number(item.clasicasPrice) || 0)}
+                          </span>
                         </div>
                       </div>
                     </motion.label>
@@ -245,9 +283,9 @@ export default function BoxBuilderSection() {
                 </div>
 
                 <div className="sponge-choices-grid">
-                  {BOX_EXTRAS.map((opt) => (
+                  {boxExtras.map((opt) => (
                     <motion.label
-                      key={opt.value}
+                      key={opt.id || opt.value}
                       whileHover={{ y: -3 }}
                       whileTap={{ scale: 0.96 }}
                       className="sponge-card"
@@ -257,11 +295,11 @@ export default function BoxBuilderSection() {
                         name="cakeSponge"
                         value={opt.value}
                         checked={extra === opt.value}
-                        onChange={() => setExtra(opt.value)}
+                        onChange={() => setExtraVal(opt.value)}
                       />
                       <div className="sponge-card-inner">
                         <div className="sponge-icon-box">
-                          <i className={opt.icon}></i>
+                          <i className={opt.icon || 'fa-solid fa-cookie-bite'}></i>
                         </div>
                         <span className="sponge-name">{opt.label}</span>
                         <small className="sponge-desc">{opt.desc}</small>
@@ -294,12 +332,12 @@ export default function BoxBuilderSection() {
                 </div>
 
                 <div className="fillings-selection-grid">
-                  {BOX_FLAVORS.map((flavor) => {
+                  {boxFlavors.map((flavor) => {
                     const isChecked = trimmedFlavors.includes(flavor.name);
                     const isDisabled = !isChecked && maxReached;
                     return (
                       <motion.label
-                        key={flavor.name}
+                        key={flavor.id || flavor.name}
                         whileTap={!isDisabled ? { scale: 0.95 } : undefined}
                         className={`filling-check-card ${isDisabled ? 'disabled' : ''}`}
                       >
@@ -312,7 +350,7 @@ export default function BoxBuilderSection() {
                           onChange={() => toggleFlavor(flavor.name)}
                         />
                         <div className="filling-card-inner">
-                          <i className={`${flavor.icon} filling-icon`}></i>
+                          <i className={`${flavor.icon || 'fa-solid fa-cookie'} filling-icon`}></i>
                           <span className="filling-name">{flavor.name}</span>
                         </div>
                       </motion.label>

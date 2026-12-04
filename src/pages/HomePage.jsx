@@ -1,5 +1,4 @@
 import AboutSection from '../components/AboutSection.jsx';
-import AllianceSection from '../components/AllianceSection.jsx';
 import BirthdaySection from '../components/BirthdaySection.jsx';
 import BoxBuilderSection from '../components/BoxBuilderSection.jsx';
 import ContactSection from '../components/ContactSection.jsx';
@@ -21,7 +20,6 @@ export default function HomePage() {
       <AboutSection />
       <InstagramSection />
       <TestimonialsSection />
-      <AllianceSection />
       <ContactSection />
       <FaqSection />
     </>
